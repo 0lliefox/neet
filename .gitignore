@@ -247,3 +247,6 @@ data/capture_root/
 .DS_Store
 .idea/
 __pycache__/
+
+# Held-out test set builds (real captured data and claims): local only, never committed
+heldout_real/
