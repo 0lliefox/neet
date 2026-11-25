@@ -138,7 +138,7 @@ neet heldout docs    --out-dir ~/heldout_build --curb ~/neet_v1.csv
 
 - Window start: **OPEN** (Oliver): the v4.4 freeze commit (2 Nov ~16:00 UTC) or the v4.4 tag.
 - Exclusions: CURB's 30 items; the 40 development items in official_sample.json and every item whose lineage links
-  to one; works first seen in a new onenetwork tile's first capture; onenetwork works with a Street Manager permit
+  to one; the items listed in exclusion files given with `--exclude-items`; works first seen in a new onenetwork tile's first capture; onenetwork works with a Street Manager permit
   event before the window start.
 - The raw capture store is never modified; everything here is rebuilt from it.
 
@@ -156,8 +156,10 @@ DATA_DICTIONARY = """# Data dictionary: held-out evidence set
 | `00_records/records.jsonl` | captured version of a record | NEET EvidenceRecord, with `item_key`, `first_seen`, `baseline` |
 | `01_pool/pool.csv` | eligible item (earliest captured version) | CURB columns (claim cells empty) + provenance + stratum |
 | `02_sample/sample.csv` | sampled item | as pool, with `item_id` = `test_<city>_<domain>_<nnn>` |
+| `02_sample/reserve.csv` | reserve item, in replacement order | as pool, with `item_id` = `reserve_<city>_<domain>_<nnn>` |
+| `02_sample/replacements.csv` | replacement (optional, written by hand) | `item_id, reserve_id, reason` |
 | `03_claims/claim_sheet.csv` | sampled item | `item_id, domain, city, evidence_text, date_time, location`, then for S, R and N the pre-drawn strategy, its label and an empty claim cell |
-| `03_claims/heldout.csv` | claim (3 per item) | CURB's 11 columns in CURB's order, then `city, record_id, item_key, capture_file, first_seen, valid_from, valid_to`; `item_id` = `test_<city>_<domain>_<nnn>_{S,R,N}` |
+| `03_claims/heldout.csv` | claim (3 per item) | CURB's 11 columns in CURB's order, then `city, record_id, item_key, capture_file, first_seen, valid_from, valid_to`, then `reserve_id, replaced_item_key`; `item_id` = `test_<city>_<domain>_<nnn>_{S,R,N}` |
 
 ## Columns
 
@@ -173,6 +175,7 @@ DATA_DICTIONARY = """# Data dictionary: held-out evidence set
 | `location` | roadworks `road_name`; crime Police.uk's map-point label verbatim (`On or near ...`); weather the canonical place; transport the first Metro station named (v1 `_extract_location`, else `Tyne and Wear Metro`) |
 | `claim_text`, `label`, `claim_type` | empty until Oliver writes the claims; label fixed by slot (S Supported, R Refuted, N Not Enough Evidence), claim_type = the drawn strategy |
 | `city` | `newcastle` or `durham` |
+| `reserve_id`, `replaced_item_key` | set when the item replaced a sampled one: the reserve item used and the `item_key` it replaced |
 | `record_id` | NEET record id of the rendered version (unchanged by the lineage fixes, so official_sample.json still matches) |
 | `item_key` | the item's lineage key (`neet feeds build`); eligibility and exclusions are per item_key |
 | `capture_file` | the raw capture the rendered version came from, relative to the data root |
@@ -196,7 +199,8 @@ windows). The version rendered is the earliest one captured.
 
 Exclusions, applied in this order and counted in `pool.csv.meta.json`:
 `curb` (CURB's 30 items: same evidence text, or same domain, date_time and location); `dev` (lineage contains one
-of the 40 record_ids in official_sample.json); `baseline` (first seen in the first capture of a newly added
+of the 40 record_ids in official_sample.json); `excluded` (listed in an exclusion file given with `--exclude-items`,
+matched by item_key or by any record_id in the lineage); `baseline` (first seen in the first capture of a newly added
 onenetwork tile, i.e. tile 10/507/325 added 3 Nov 2026 for Durham city centre); `street_manager` (onenetwork works
 whose `works_ref` has a Street Manager permit event before the window start, read from the monthly permit
 archives' member names, so a works first published while a tile was down is not new); `not_renderable`;
@@ -297,7 +301,13 @@ is compared.
 
 - `sample`: seeded (`--seed`), stratified by domain x city with the targets of the 20 Oct brief (Newcastle roadworks
   18, Metro 18, crime 17, weather 17; Durham crime 10, weather 10, roadworks 10). Weather draws model runs, then one
-  step of each run. A stratum smaller than its target is taken whole (reported in the sidecar).
+  step of each run. A stratum smaller than its target is taken whole (reported in the sidecar). The same command
+  writes `reserve.csv`: up to `--reserve` (10) further items per stratum, never in the sample, drawn with their own
+  RNG per stratum (seed string `<seed>/reserve/<domain>/<city>`) so the main draw is unchanged; weather reserves
+  use model runs the sample did not.
+- Replacement (protocol 4.2, proposed): an item that cannot carry its drawn strategy is replaced by the next unused
+  reserve item of its stratum, listed with its reason in `replacements.csv`. The replacement keeps the sampled
+  `item_id` and its drawn strategies; `heldout` checks the stratum, the reserve order and the reason.
 - `claims`: per domain (both cities together), each slot's strategies are allocated in CURB's proportions (largest
   remainder) and shuffled with the seed. CURB's mix (per 7 or 8 items): crime S approximate_paraphrase 7; R
   outcome_mismatch 3, location_mismatch 2, negation 2; N unsupported_extra_detail 7. Roadworks S direct_support 7;

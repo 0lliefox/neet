@@ -22,10 +22,12 @@ from pathlib import Path
 from typing import Any, Optional
 
 from . import docs
-from .draw import HELDOUT_COLUMNS, SAMPLE_COLUMNS, SHEET_COLUMNS, claim_sheet, draw_sample, heldout_rows, read_csv
+from .draw import (HELDOUT_COLUMNS, RESERVE_N, SAMPLE_COLUMNS, SHEET_COLUMNS, apply_replacements, claim_sheet, draw_reserve,
+                   draw_sample, heldout_rows, read_csv)
 from .pool import POOL_COLUMNS, SOURCES, Settings, build_pool, sha256, write_csv
 
 STAGE_FILES = {"records": "00_records/records.jsonl", "pool": "01_pool/pool.csv", "sample": "02_sample/sample.csv",
+               "reserve": "02_sample/reserve.csv", "replacements": "02_sample/replacements.csv",
                "claims": "03_claims/claim_sheet.csv", "heldout": "03_claims/heldout.csv"}
 
 
@@ -70,11 +72,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     p.add_argument("--no-durham-crime-all-captured", action="store_true", help="Durham months only when served in the window")
     p.add_argument("--no-street-manager", action="store_true")
     p.add_argument("--durham-roadworks-url", default=Settings.durham_roadworks_url)
+    p.add_argument("--exclude-items", action="append", default=[], metavar="CSV",
+                   help="a CSV with item_key and record_id columns whose items are excluded (repeatable)")
     p.add_argument("--max-evidence-chars", type=int, default=Settings.max_evidence_chars,
                    help="drop items whose rendered evidence is longer, never cut (default %(default)s; 0 turns it off)")
     for name in ("sample", "claims"):
         p = sub.add_parser(name, help={"sample": "02: seeded stratified draw", "claims": "03: claim sheet, strategies drawn"}[name])
         p.add_argument("--seed", type=int, required=True)
+    sub.choices["sample"].add_argument("--reserve", type=int, default=RESERVE_N, help="reserve items per stratum (default %(default)s)")
     p = sub.add_parser("heldout", help="03: heldout.csv in CURB's format from a filled claim sheet")
     p.add_argument("--sheet", help="filled claim sheet (default: 03_claims/claim_sheet.csv)")
     p.add_argument("--check", help="LaSSI's heldout_check.py, run unchanged on the output")
@@ -98,12 +103,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     elif a.stage == "pool":
         settings = Settings(window_start=a.window_start, window_end=a.window_end,
                             durham_crime_all_captured=not a.no_durham_crime_all_captured, street_manager=not a.no_street_manager,
-                            durham_roadworks_url=a.durham_roadworks_url, max_evidence_chars=a.max_evidence_chars or None)
+                            durham_roadworks_url=a.durham_roadworks_url, max_evidence_chars=a.max_evidence_chars or None,
+                            exclude_items=tuple(str(Path(x).expanduser()) for x in a.exclude_items))
         records = out / STAGE_FILES["records"]
         rows, report = build_pool(records, Path(a.root), settings, Path(a.curb).expanduser(), Path(a.dev).expanduser())
         path = out / STAGE_FILES["pool"]
         write_csv(path, rows, POOL_COLUMNS)
-        write_meta(path, "pool", report["settings"], {"records": records, "curb": Path(a.curb).expanduser(), "dev": Path(a.dev).expanduser()},
+        write_meta(path, "pool", report["settings"], {"records": records, "curb": Path(a.curb).expanduser(), "dev": Path(a.dev).expanduser(),
+                                                      **{f"exclude_items_{i}": Path(x) for i, x in enumerate(settings.exclude_items)}},
                    {k: v for k, v in report.items() if k != "settings"})
         print(json.dumps(report["counts"], indent=1))
     elif a.stage == "sample":
@@ -113,6 +120,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         write_csv(path, rows, SAMPLE_COLUMNS)
         write_meta(path, "sample", {"seed": a.seed}, {"pool": pool}, report)
         print(json.dumps(report, indent=1))
+        reserve, rreport = draw_reserve(read_csv(pool), rows, a.seed, a.reserve)
+        rpath = out / STAGE_FILES["reserve"]
+        write_csv(rpath, reserve, SAMPLE_COLUMNS)
+        write_meta(rpath, "reserve", {"seed": a.seed, "per_stratum": a.reserve}, {"pool": pool, "sample": path}, rreport)
+        print(json.dumps({"reserve": rreport}, indent=1))
     elif a.stage == "claims":
         sample = out / STAGE_FILES["sample"]
         rows, report = claim_sheet(read_csv(sample), a.seed)
@@ -123,7 +135,13 @@ def main(argv: Optional[list[str]] = None) -> int:
     elif a.stage == "heldout":
         sheet = Path(a.sheet).expanduser() if a.sheet else out / STAGE_FILES["claims"]
         sample = out / STAGE_FILES["sample"]
-        rows, problems = heldout_rows(read_csv(sheet), read_csv(sample))
+        sample_rows = read_csv(sample)
+        repl = out / STAGE_FILES["replacements"]
+        problems: list[str] = []
+        if repl.exists():
+            sample_rows, problems = apply_replacements(sample_rows, read_csv(out / STAGE_FILES["reserve"]), read_csv(repl))
+        rows, more = heldout_rows(read_csv(sheet), sample_rows)
+        problems += more
         if problems:
             print(f"claim sheet not ready ({len(problems)} problems); heldout.csv not written:", file=sys.stderr)
             for pr in problems[:30]:
@@ -136,7 +154,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             res = subprocess.run([sys.executable, "-I", str(Path(a.check).expanduser()), str(path)], capture_output=True, text=True)
             checked = {"checker": a.check, "exit": res.returncode, "output": (res.stdout or res.stderr).strip()[:2000]}
             print(checked["output"])
-        write_meta(path, "heldout", {}, {"sheet": sheet, "sample": sample, **({"checker": Path(a.check).expanduser()} if a.check else {})},
+        write_meta(path, "heldout", {}, {"sheet": sheet, "sample": sample, **({"replacements": repl} if repl.exists() else {}),
+                                         **({"checker": Path(a.check).expanduser()} if a.check else {})},
                    {"rows": len(rows), "check": checked})
         if checked and checked["exit"] != 0:
             return 1

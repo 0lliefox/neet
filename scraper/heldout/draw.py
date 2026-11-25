@@ -36,7 +36,7 @@ LABELS = {"S": "Supported", "R": "Refuted", "N": "Not Enough Evidence"}
 SAMPLE_COLUMNS = ["item_id"] + POOL_COLUMNS[1:]
 SHEET_COLUMNS = ["item_id", "domain", "city", "evidence_text", "date_time", "location",
                  "S_strategy", "S_label", "S_claim", "R_strategy", "R_label", "R_claim", "N_strategy", "N_label", "N_claim"]
-HELDOUT_COLUMNS = CURB_COLUMNS + PROVENANCE
+HELDOUT_COLUMNS = CURB_COLUMNS + PROVENANCE + ["reserve_id", "replaced_item_key"]
 
 
 def read_csv(path: Path) -> list[dict]:
@@ -69,6 +69,69 @@ def draw_sample(pool: list[dict], seed: int, targets: Optional[dict] = None) -> 
             out.append({**r, "item_id": f"test_{city}_{domain}_{n:03d}"})
         report[f"{domain}/{city}"] = {"target": target, "available": available, "drawn": len(picked)}
     return out, report
+
+
+RESERVE_N = 10
+
+
+def draw_reserve(pool: list[dict], sample: list[dict], seed: int, n: int = RESERVE_N,
+                 targets: Optional[dict] = None) -> tuple[list[dict], dict]:
+    """A seeded reserve of up to `n` items per stratum, in the order replacements are taken (protocol 4.2: an item
+    that cannot carry its drawn strategy is replaced by the next reserve item of its stratum). It has its own RNG per
+    stratum, so the main draw is the same with or without it. Reserve items are never in the sample; weather keeps
+    one forecast step per model run and never reuses a sampled run."""
+    targets = targets or TARGETS
+    taken = {r["item_key"] for r in sample}
+    runs_taken = {(r["domain"], r["city"], r["model_run"]) for r in sample if r["domain"] == "weather"}
+    by = defaultdict(list)
+    for r in pool:
+        if r["item_key"] not in taken:
+            by[(r["domain"], r["city"])].append(r)
+    out, report = [], {}
+    for (domain, city) in sorted(targets):
+        rng = random.Random(f"{seed}/reserve/{domain}/{city}")
+        rows = sorted(by.get((domain, city), []), key=lambda r: r["item_key"])
+        if domain == "weather":
+            runs = defaultdict(list)
+            for r in rows:
+                if (domain, city, r["model_run"]) not in runs_taken:
+                    runs[r["model_run"]].append(r)
+            order = sorted(runs)
+            rng.shuffle(order)
+            picked = [rng.choice(runs[run]) for run in order[:n]]
+        else:
+            order = list(rows)
+            rng.shuffle(order)
+            picked = order[:n]
+        for k, r in enumerate(picked, 1):
+            out.append({**r, "item_id": f"reserve_{city}_{domain}_{k:03d}"})
+        report[f"{domain}/{city}"] = len(picked)
+    return out, report
+
+
+def apply_replacements(sample: list[dict], reserve: list[dict], replacements: list[dict]) -> tuple[list[dict], list[str]]:
+    """The sample with replaced items swapped for reserve items. Each replacement row (`item_id`, `reserve_id`,
+    `reason`) keeps the sampled item_id, so the item keeps its drawn strategies; the reserve item must be from the
+    same stratum and be the next unused one in reserve order."""
+    res = {r["item_id"]: r for r in reserve}
+    by_id = {r["item_id"]: r for r in sample}
+    problems, used = [], set()
+    for rp in replacements:
+        iid, rid = rp["item_id"], rp["reserve_id"]
+        src, new = by_id.get(iid), res.get(rid)
+        if src is None or new is None:
+            problems.append(f"replacement {iid} -> {rid}: unknown item or reserve id"); continue
+        if (src["domain"], src["city"]) != (new["domain"], new["city"]):
+            problems.append(f"replacement {iid} -> {rid}: different stratum")
+        if not (rp.get("reason") or "").strip():
+            problems.append(f"replacement {iid} -> {rid}: no reason")
+        stratum = [r["item_id"] for r in reserve if (r["domain"], r["city"]) == (new["domain"], new["city"])]
+        expected = next((x for x in stratum if x not in used), None)
+        if rid != expected:
+            problems.append(f"replacement {iid} -> {rid}: out of reserve order (next is {expected})")
+        used.add(rid)
+        by_id[iid] = {**new, "item_id": iid, "replaced_item_key": src["item_key"], "reserve_id": rid}
+    return [by_id[r["item_id"]] for r in sample], problems
 
 
 def allocate(mix: dict[str, int], n: int) -> list[str]:
@@ -128,3 +191,4 @@ def heldout_rows(sheet: list[dict], sample: list[dict]) -> tuple[list[dict], lis
             out.append({**{c: src.get(c, "") for c in HELDOUT_COLUMNS}, "item_id": f"{s['item_id']}_{slot}",
                         "claim_text": claim, "label": s.get(f"{slot}_label") or LABELS[slot], "claim_type": s.get(f"{slot}_strategy") or ""})
     return out, problems
+

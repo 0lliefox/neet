@@ -16,7 +16,7 @@ import pytest
 from scraper.heldout import render
 from scraper.heldout.cli import main as heldout
 from scraper.heldout.docs import template_checks
-from scraper.heldout.draw import MIX, allocate, claim_sheet, draw_sample
+from scraper.heldout.draw import MIX, allocate, apply_replacements, claim_sheet, draw_reserve, draw_sample
 
 FX = Path(__file__).parent / "fixtures" / "heldout"
 CHECKER_SHA256 = "7dc47309b4319630fdd1aea4b5e02cfc7c5fec9f127743d873323c4f4e5b4adc"   # LaSSI's heldout_check.py, 3 Nov
@@ -300,3 +300,45 @@ def test_a_description_cut_at_the_500_character_source_limit_is_dropped(tmp_path
     _, rows, meta = _pool(tmp_path, store, dev, "--max-evidence-chars", "0")
     assert meta["counts"]["counts"]["source_truncated"] == {"roadworks/newcastle": 1}
     assert "NE22" in {r["works_ref"] for r in rows} and "NE21" not in {r["works_ref"] for r in rows}
+
+
+def test_items_in_an_exclusion_file_are_excluded(tmp_path, store, dev):
+    out, rows, _ = _pool(tmp_path, store, dev)
+    assert heldout(["sample", "--out-dir", str(out), "--seed", "3"]) == 0
+    excl = tmp_path / "excluded_items.csv"
+    excl.write_bytes((out / "02_sample/sample.csv").read_bytes())
+    drawn = {r["item_key"] for r in csv.DictReader(excl.open(encoding="utf-8"))}
+    out2, rows2, meta2 = _pool(tmp_path / "again", store, dev, "--exclude-items", str(excl))
+    assert not drawn & {r["item_key"] for r in rows2}
+    assert sum(meta2["counts"]["counts"]["excluded"].values()) == len(drawn) == len(rows) - len(rows2)
+    assert meta2["settings"]["exclude_items"] == [str(excl)] and "exclude_items_0" in meta2["inputs"]
+
+
+def test_reserve_is_seeded_disjoint_and_leaves_the_draw_alone(tmp_path, store, dev):
+    out, rows, _ = _pool(tmp_path, store, dev)
+    a, _ = draw_sample(rows, seed=5)
+    res, rep = draw_reserve(rows, a, seed=5, n=3)
+    assert [r["item_key"] for r in res] == [r["item_key"] for r in draw_reserve(rows, a, seed=5, n=3)[0]]
+    assert not {r["item_key"] for r in res} & {r["item_key"] for r in a}
+    assert all(v <= 3 for v in rep.values())
+    sampled_runs = {(r["city"], r["model_run"]) for r in a if r["domain"] == "weather"}
+    assert not sampled_runs & {(r["city"], r["model_run"]) for r in res if r["domain"] == "weather"}
+    assert heldout(["sample", "--out-dir", str(out), "--seed", "5", "--reserve", "3"]) == 0
+    assert [r["item_key"] for r in csv.DictReader((out / "02_sample/sample.csv").open(encoding="utf-8"))] == [r["item_key"] for r in a]
+    assert (out / "02_sample/reserve.csv.meta.json").exists()
+
+
+def test_replacements_take_the_reserve_in_order_and_keep_the_item_id(tmp_path, store, dev):
+    out, rows, _ = _pool(tmp_path, store, dev)
+    small = {("crime", "durham"): 2}
+    a, _ = draw_sample(rows, seed=5, targets=small)
+    res, _ = draw_reserve(rows, a, seed=5, n=3, targets=small)
+    item = a[0]
+    stratum = [r for r in res if (r["domain"], r["city"]) == (item["domain"], item["city"])]
+    assert len(stratum) >= 2
+    new, problems = apply_replacements(a, res, [{"item_id": item["item_id"], "reserve_id": stratum[0]["item_id"], "reason": "no place to move"}])
+    swapped = next(r for r in new if r["item_id"] == item["item_id"])
+    assert not problems and swapped["item_key"] == stratum[0]["item_key"] and swapped["replaced_item_key"] == item["item_key"]
+    _, problems = apply_replacements(a, res, [{"item_id": item["item_id"], "reserve_id": stratum[1]["item_id"], "reason": ""}])
+    assert any("out of reserve order" in p for p in problems) and any("no reason" in p for p in problems)
+

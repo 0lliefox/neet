@@ -6,6 +6,8 @@ first captured inside the window, and then removed by the exclusions in this ord
 
   curb          one of CURB's 30 evidence items (same evidence text, or same domain, date_time and location)
   dev           its lineage contains one of the 40 development record_ids (official_sample.json)
+  excluded      listed in an exclusion file (`exclude_items`: a CSV with item_key and record_id columns, e.g. an
+                earlier draw's sample.csv), matched by item_key or by any record_id in its lineage
   baseline      first seen only because coverage was widened (a new onenetwork tile's first capture)
   street_manager  onenetwork works whose works_ref has a Street Manager permit event before the window start
   not_renderable  CURB's formatter cannot render it (no road name or description, page HTML missing, ...)
@@ -37,7 +39,7 @@ CURB_COLUMNS = ["item_id", "domain", "evidence_text", "source_name", "source_pag
 PROVENANCE = ["city", "record_id", "item_key", "capture_file", "first_seen", "valid_from", "valid_to"]
 STRATUM = ["model_run", "month", "works_ref", "notice_type"]
 POOL_COLUMNS = CURB_COLUMNS + PROVENANCE + STRATUM
-EXCLUSIONS = ("curb", "dev", "baseline", "street_manager", "not_renderable", "source_truncated", "too_long")
+EXCLUSIONS = ("curb", "dev", "excluded", "baseline", "street_manager", "not_renderable", "source_truncated", "too_long")
 SOURCES = ("onenetwork", "travel_updates", "metoffice_hourly", "police")
 ROADWORKS_PUB = {"Newcastle City Council": "newcastle", "Durham": "durham"}
 
@@ -55,6 +57,8 @@ class Settings:
     # one.network description lengths at which the source cuts text: 500 is Street Manager's field limit (on 3 Nov the
     # one distinct 500-character description ended mid-word); 255/256 was checked and is not a limit
     source_limits: tuple[int, ...] = (500,)
+    # exclusion files (item_key and record_id columns) whose items are never eligible
+    exclude_items: tuple[str, ...] = ()
 
 
 def slice_of(rec: dict) -> Optional[tuple[str, str]]:
@@ -93,6 +97,16 @@ def load_curb(path: Path) -> tuple[set[str], set[tuple[str, str, str]]]:
 
 def load_dev(path: Path) -> set[str]:
     return {d["record_id"] for d in json.loads(path.read_text(encoding="utf-8"))}
+
+
+def load_excluded(paths: Iterable[str]) -> tuple[set[str], set[str]]:
+    """item_keys and record_ids of every item in the exclusion files."""
+    keys, ids = set(), set()
+    for p in paths:
+        with Path(p).expanduser().open(encoding="utf-8", newline="") as f:
+            for r in csv.DictReader(f):
+                keys.add(r["item_key"]); ids.add(r["record_id"])
+    return keys, ids
 
 
 _SM_NAME = re.compile(r"^(?:.*/)?(.+)-\d+_[a-z0-9_]+?_(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})")
@@ -164,11 +178,13 @@ def build_pool(records_path: Path, root: Path, settings: Settings, curb_path: Pa
     start, end = settings.window_start, settings.window_end
     dev_ids = load_dev(dev_path)
     curb_text, curb_keys = load_curb(curb_path)
+    excl_keys, excl_ids = load_excluded(settings.exclude_items)
 
     # one pass: the earliest version of every in-scope item, and what the exclusions need about its lineage
     first: dict[str, dict] = {}
     slice_: dict[str, tuple[str, str]] = {}
     dev_items: set[str] = set()
+    excluded_items: set[str] = set(excl_keys)
     baseline_items: set[str] = set()
     works_refs: dict[str, set[str]] = defaultdict(set)
     month_first: dict[tuple[str, str], str] = {}
@@ -184,6 +200,8 @@ def build_pool(records_path: Path, root: Path, settings: Settings, curb_path: Pa
         key = rec.get("item_key") or rec["record_id"]
         if rec["record_id"] in dev_ids:
             dev_items.add(key)
+        if rec["record_id"] in excl_ids:
+            excluded_items.add(key)
         sl = slice_of(rec)
         if sl is None:
             continue
@@ -250,6 +268,8 @@ def build_pool(records_path: Path, root: Path, settings: Settings, curb_path: Pa
             reason = "curb"
         elif key in dev_items:
             reason = "dev"
+        elif key in excluded_items:
+            reason = "excluded"
         elif key in baseline_items:
             reason = "baseline"
         elif any(sm_first.get(w, "9999") < start for w in works_refs.get(key, ())):
