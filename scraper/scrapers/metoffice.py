@@ -49,9 +49,14 @@ WX_CODES = {
 from scraper.base import BaseScraper, EvidenceItem
 
 
-def format_forecast_evidence(entry: dict, place: str = "Newcastle upon Tyne", wind_unit: str = "mph") -> str:
-    """The v1 (CURB) sentence for one DataHub hourly step. `windSpeed10m` is printed as given; the DataHub unit is
-    m/s, but v1 (and so CURB) labelled it "mph", which stays the default. The held-out set passes "m/s"."""
+MS_TO_MPH = 2.23694
+
+
+def format_forecast_evidence(entry: dict, place: str = "Newcastle upon Tyne", convert_wind: bool = False) -> str:
+    """The v1 (CURB) sentence for one DataHub hourly step. The DataHub gives `windSpeed10m` in m/s; v1 (and so CURB's
+    original text) printed that value as given, labelled "mph", which stays the default. With `convert_wind` the value
+    is converted to mph (x 2.23694, rounded to 2 decimals, printed as Python prints the float: 12.3, not 12.30), as in
+    the corrected CURB release and the held-out set (Oliver, 24 Nov)."""
     time_str = entry.get("time", "")
     temp = entry.get("screenTemperature")
     wx_code = entry.get("significantWeatherCode")
@@ -64,7 +69,9 @@ def format_forecast_evidence(entry: dict, place: str = "Newcastle upon Tyne", wi
     if temp is not None:
         parts.append(f"{temp}°C")
     if wind_speed is not None:
-        parts.append(f"wind {wind_speed} {wind_unit}")
+        if convert_wind:
+            wind_speed = round(float(wind_speed) * MS_TO_MPH, 2)
+        parts.append(f"wind {wind_speed} mph")
     if precip_prob is not None:
         parts.append(f"{precip_prob}% chance of precipitation")
     parts.append(f"at {time_str}.")

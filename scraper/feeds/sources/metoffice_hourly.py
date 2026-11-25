@@ -32,7 +32,7 @@ def render(step: dict[str, Any], place_name: str) -> str:
     if temp is not None:
         parts.append(f"{temp}°C")
     if wind is not None:
-        parts.append(f"wind {round(float(wind) * 2.23694, 2)} mph")   # m/s -> mph, as the v1 scraper rendered it
+        parts.append(f"wind {round(float(wind) * 2.23694, 2)} mph")   # m/s -> mph (v1 printed the m/s value labelled "mph")
     if pop is not None:
         parts.append(f"{pop}% chance of precipitation at {t}")
     return ", ".join(parts) + "."

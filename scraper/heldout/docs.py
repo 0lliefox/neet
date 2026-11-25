@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 from typing import Optional
 
-from scraper.scrapers.metoffice import WX_CODES
+from scraper.scrapers.metoffice import MS_TO_MPH, WX_CODES
 from scraper.scrapers.police import _CATEGORY_LABELS
 
 from . import render
@@ -20,6 +20,7 @@ FIELDS = ("evidence_text", "source_name", "source_page", "source_url", "date_tim
 _CRIME = re.compile(r"^(?P<cat>.+?) recorded on (?P<street>.+), (?P<city>Newcastle|Durham), in (?P<month>\w+ \d{4})\.(?: Outcome: (?P<out>.+)\.)?$")
 _WEATHER = re.compile(r"^Met Office forecast for (?P<place>[^:]+): (?P<cond>[^,]+), (?P<temp>-?[\d.]+)°C, wind (?P<wind>[\d.]+) mph, "
                       r"(?P<pop>\d+)% chance of precipitation at (?P<time>\S+)\.$")
+_WEATHER_WIND = re.compile(r"wind (?P<wind>[\d.]+) mph,")
 _ROAD_TAIL = re.compile(r"^(?P<body>.*?)(?: Traffic management: (?P<tm>[^.]+)\.)?(?: (?P<delay>Delays \w+)\.)? Work expected to end (?P<end>\d{4}-\d{2}-\d{2})\.$", re.S)
 
 
@@ -76,10 +77,14 @@ def template_checks(curb: Path, n: int = 5) -> dict[str, list[dict]]:
             mine = _from_curb(row)
             if mine is None:
                 res.append({"item": row["item_id"][:-2], "result": "CURB text did not parse", "detail": ""}); continue
-            if domain == "weather" and mine["evidence_text"].replace(" m/s, ", " mph, ") == row["evidence_text"]:
-                res.append({"item": row["item_id"][:-2], "result": "identical apart from the wind unit",
-                            "detail": "m/s (the DataHub's unit) where CURB says mph, by design"})
-                continue
+            if domain == "weather":
+                # CURB's number is the DataHub's m/s value labelled "mph"; convert it as the corrected release does
+                curb = dict(row, evidence_text=_WEATHER_WIND.sub(
+                    lambda w: f"wind {round(float(w['wind']) * MS_TO_MPH, 2)} mph,", row["evidence_text"]))
+                if all(mine[f] == curb[f] for f in FIELDS):
+                    res.append({"item": row["item_id"][:-2], "result": "identical apart from the wind value, converted to mph",
+                                "detail": "CURB printed the m/s value labelled mph; NEET converts it (x 2.23694, 2 d.p.)"})
+                    continue
             diffs = [f for f in FIELDS if mine[f] != row[f]]
             res.append({"item": row["item_id"][:-2], "result": "identical" if not diffs else "differs: " + ", ".join(diffs),
                         "detail": "; ".join(f"{f}: CURB {row[f]!r} vs NEET {mine[f]!r}" for f in diffs)})
@@ -275,11 +280,12 @@ Wording reuses the v1 (CURB) formatters with the city as a parameter (`scraper/s
   YYYY}.[ Outcome: {outcome}.]` CURB's `location` is title-cased like its sentence ("On Or Near Haymarket"); the
   export keeps Police.uk's label verbatim ("On or near Haymarket") as the 20 Oct brief requires (confirmed 3 Nov:
   LaSSI v4.4's curated arm strips "on or near" ignoring case and compares names in lower case).
-- **Weather** (`format_forecast_evidence`): `Met Office forecast for {Place}: {condition}, {temp}°C, wind {wind}
-  m/s, {pop}% chance of precipitation at {time}.` with canonical places "Newcastle upon Tyne" and "Durham". `wind`
-  is the DataHub's `windSpeed10m` as given, in its unit, m/s. CURB's v1 formatter printed the same value labelled
-  "mph"; the held-out set prints "m/s" (Oliver, 3 Nov: faithful to what the source provided). v1's own output is
-  unchanged.
+- **Weather** (`format_forecast_evidence`, `convert_wind=True`): `Met Office forecast for {Place}: {condition},
+  {temp}°C, wind {wind} mph, {pop}% chance of precipitation at {time}.` with canonical places "Newcastle upon Tyne"
+  and "Durham". The DataHub gives `windSpeed10m` in m/s; CURB's v1 formatter printed that value labelled "mph", a
+  slip in our own scraper. The held-out set converts it to mph (x 2.23694, rounded to 2 decimals, printed as Python
+  prints the float: "wind 6.26 mph" from 2.8 m/s, "12.3" not "12.30"), the same format as the corrected CURB release
+  (Oliver, 24 Nov; this replaces the 3 Nov choice of printing "m/s"). v1's own output is unchanged.
 - **Transport** (differs from CURB by design, Oliver 22 Oct): the notice's heading, then its date span as the page
   shows it, then the body, each line break ending a sentence:
   `{heading}. Effective from: {from}. [Effective until: {until}.] {body line 1}. {body line 2}. ...`

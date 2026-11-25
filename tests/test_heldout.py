@@ -161,7 +161,7 @@ def test_pool_eligibility_and_every_exclusion(tmp_path, store, dev):
     # weather: two in-window runs x 4 steps per city, canonical place names
     w = keys[("weather", "newcastle")]
     assert len(w) == 8 and {r["model_run"] for r in w} == {"2026-10-20T08:00Z", "2026-10-20T09:00Z"}
-    assert w[0]["evidence_text"].startswith("Met Office forecast for Newcastle upon Tyne: Cloudy, 10.5°C, wind 3.2 m/s, 20% chance")
+    assert w[0]["evidence_text"].startswith("Met Office forecast for Newcastle upon Tyne: Cloudy, 10.5°C, wind 7.16 mph, 20% chance")
     assert keys[("weather", "durham")][0]["source_page"] == "Durham Hourly Forecast"
     assert all(r["item_key"] and r["first_seen"] >= START or r["domain"] == "crime" for r in rows)
 
@@ -244,7 +244,7 @@ def test_template_check_reproduces_curb():
     res = template_checks(FX / "curb_sample.csv")
     for domain in ("crime", "roadworks"):
         assert [r["result"] for r in res[domain]] == ["identical"] * 5, res[domain]
-    assert [r["result"] for r in res["weather"]] == ["identical apart from the wind unit"] * 5, res["weather"]
+    assert [r["result"] for r in res["weather"]] == ["identical apart from the wind value, converted to mph"] * 5, res["weather"]
     assert all(r["result"] == "differs by design" for r in res["transport"])
 
 
@@ -275,6 +275,25 @@ def test_v1_weather_sentence_is_unchanged():
     step = {"time": "2026-04-13T11:00Z", "screenTemperature": 10.42, "windSpeed10m": 2.8, "probOfPrecipitation": 1, "significantWeatherCode": 1}
     assert format_forecast_evidence(step) == ("Met Office forecast for Newcastle upon Tyne: Sunny day, 10.42°C, wind 2.8 mph, "
                                               "1% chance of precipitation at 2026-04-13T11:00Z.")       # CURB weather_001
+
+
+# (CURB v1 step: time, condition code, temp, wind m/s, pop) -> corrected CURB release's wind
+# (CURB/Revision/corrected_release_weather/CHANGES.md, 24 Nov)
+_CORRECTED_RELEASE = [("2026-04-13T11:00Z", 1, 10.42, 2.8, 1, "6.26"), ("2026-04-14T14:00Z", 12, 12.76, 3.09, 57, "6.91"),
+                      ("2026-04-14T15:00Z", 7, 13.35, 3.64, 16, "8.14"), ("2026-04-14T16:00Z", 7, 13.08, 4.78, 10, "10.69"),
+                      ("2026-04-14T17:00Z", 7, 12.17, 5.5, 9, "12.3"), ("2026-04-13T14:00Z", 10, 11.28, 3.21, 27, "7.18"),
+                      ("2026-04-13T16:00Z", 10, 10.13, 4.3, 34, "9.62")]
+
+
+def test_heldout_weather_matches_the_corrected_curb_release():
+    rec = {"structured": {"time": "2026-04-13T11:00Z", "screenTemperature": 10.42, "windSpeed10m": 2.8,
+                          "probOfPrecipitation": 1, "significantWeatherCode": 1}}
+    assert render.weather(rec, "newcastle")["evidence_text"] == (      # corrected release, weather_001.yaml
+        "Met Office forecast for Newcastle upon Tyne: Sunny day, 10.42°C, wind 6.26 mph, 1% chance of precipitation at 2026-04-13T11:00Z.")
+    for t, code, temp, wind, pop, mph in _CORRECTED_RELEASE:
+        rec = {"structured": {"time": t, "screenTemperature": temp, "windSpeed10m": wind, "probOfPrecipitation": pop,
+                              "significantWeatherCode": code}}
+        assert f", wind {mph} mph, {pop}% chance" in render.weather(rec, "newcastle")["evidence_text"], (wind, mph)
 
 
 def test_street_manager_names_from_a_truncated_archive(tmp_path):
