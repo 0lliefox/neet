@@ -2,7 +2,7 @@
 
 The template check takes the first 5 CURB items of each domain (neet_v1.csv, S rows), recovers the source fields
 from CURB's evidence text, renders them with NEET's export renderer and compares every CURB column. Transport is
-rendered differently from CURB on purpose (Oliver, 22 Oct), so its check records the difference instead."""
+rendered differently from CURB on purpose (first author, 22 Oct), so its check records the difference instead."""
 from __future__ import annotations
 
 import csv
@@ -124,7 +124,7 @@ README = """# Held-out evidence set (LaSSI v4.4, thesis chapter 6)
 
 Civic evidence that NEET first captured after the LaSSI v4.4 freeze (Newcastle, temporal hold-out) or from Durham,
 which CURB never covers (geographic hold-out), in CURB's format. NEET builds the evidence pool, the seeded sample
-and the claim sheet; Oliver writes every claim. DATA_DICTIONARY.md documents every column and rule.
+and the claim sheet; the first author writes every claim. DATA_DICTIONARY.md documents every column and rule.
 
 ## Rebuild
 
@@ -141,7 +141,7 @@ neet heldout heldout --out-dir ~/heldout_build --sheet <filled claim sheet> --ch
 neet heldout docs    --out-dir ~/heldout_build --curb ~/neet_v1.csv
 ```
 
-- Window start: **OPEN** (Oliver): the v4.4 freeze commit (2 Nov ~16:00 UTC) or the v4.4 tag.
+- Window start: **OPEN** (first author): the v4.4 freeze commit (2 Nov ~16:00 UTC) or the v4.4 tag.
 - Exclusions: CURB's 30 items; the 40 development items in official_sample.json and every item whose lineage links
   to one; the items listed in exclusion files given with `--exclude-items`; works first seen in a new onenetwork tile's first capture; onenetwork works with a Street Manager permit
   event before the window start.
@@ -176,9 +176,9 @@ DATA_DICTIONARY = """# Data dictionary: held-out evidence set
 | `source_name` | `Newcastle City Council Roadworks`, `Durham County Council Roadworks`, `Police.uk`, `Met Office`, `Nexus Metro Updates` |
 | `source_page` | `Roadworks in <City> Map (One.Network)`, `Street-level crime data`, `<Place> Hourly Forecast`, `Metro Live Travel News` |
 | `source_url` | CURB's URLs for Newcastle. Durham: the public pages, checked to load on 3 Nov 2026: `https://weather.metoffice.gov.uk/forecast/gcwzefp2c` ("Durham (Durham) weather") and `https://www.durham.gov.uk/roadworks` (Durham County Council, "Find out about roadworks in your area"). LaSSI does not read this column. |
-| `date_time` | the record's own time as written, UK local time with its offset (in the window UK time is UTC): roadworks `start_date`; crime `<month>-01T00:00:00+00:00`; weather the forecast step's `time` (`YYYY-MM-DDTHH:MMZ`, as CURB); transport the notice's "Last updated" (Oliver, 3 Nov; without one, the item's `first_seen`, counted as `date_time_fallback` in the pool sidecar) |
+| `date_time` | the record's own time as written, UK local time with its offset (in the window UK time is UTC): roadworks `start_date`; crime `<month>-01T00:00:00+00:00`; weather the forecast step's `time` (`YYYY-MM-DDTHH:MMZ`, as CURB); transport the notice's "Last updated" (first author, 3 Nov; without one, the item's `first_seen`, counted as `date_time_fallback` in the pool sidecar) |
 | `location` | roadworks `road_name`; crime Police.uk's map-point label verbatim (`On or near ...`); weather the canonical place; transport the first Metro station named (v1 `_extract_location`, else `Tyne and Wear Metro`) |
-| `claim_text`, `label`, `claim_type` | empty until Oliver writes the claims; label fixed by slot (S Supported, R Refuted, N Not Enough Evidence), claim_type = the drawn strategy |
+| `claim_text`, `label`, `claim_type` | empty until the first author writes the claims; label fixed by slot (S Supported, R Refuted, N Not Enough Evidence), claim_type = the drawn strategy |
 | `city` | `newcastle` or `durham` |
 | `reserve_id`, `replaced_item_key` | set when the item replaced a sampled one: the reserve item used and the `item_key` it replaced |
 | `record_id` | NEET record id of the rendered version (unchanged by the lineage fixes, so official_sample.json still matches) |
@@ -196,7 +196,7 @@ DATA_DICTIONARY = """# Data dictionary: held-out evidence set
 | Roadworks, Durham | `onenetwork` | `pub_name == "Durham"` |
 | Transport, Metro | `travel_updates` (`updates` payload; text from the stored page HTML) | none |
 | Crime, Newcastle | `police`, tag `newcastle_centre_<month>` | month first captured inside the window |
-| Crime, Durham | `police`, tag `durham_<month>` | any month captured (setting `durham_crime_all_captured`, Oliver 3 Nov; needs Ellis's agreement) |
+| Crime, Durham | `police`, tag `durham_<month>` | any month captured (setting `durham_crime_all_captured`, first author, 3 Nov; needs the second author's agreement) |
 | Weather, Newcastle / Durham | `metoffice_hourly`, tags `hourly_newcastle` / `hourly_durham` | one forecast step per model run (drawn at sample time) |
 
 An item is eligible when its `first_seen` is at or after the window start (and before `--window-end`, for mock
@@ -210,13 +210,13 @@ onenetwork tile, i.e. tile 10/507/325 added 3 Nov 2026 for Durham city centre); 
 whose `works_ref` has a Street Manager permit event before the window start, read from the monthly permit
 archives' member names, so a works first published while a tile was down is not new); `not_renderable`;
 `too_long` (rendered evidence longer than `max_evidence_chars` = **400** characters: the item is dropped whole,
-never cut. Oliver, 3 Nov: only evidence reasonable to parse as full sentences, and no evidence may contain a cut-off
+never cut. The first author, 3 Nov: only evidence reasonable to parse as full sentences, and no evidence may contain a cut-off
 sentence; 400 was chosen as nearest the range LaSSI was developed on, CURB's longest evidence
 being 309 characters. The value used is in the pool sidecar; `--max-evidence-chars 0` turns the rule off).
 
 `source_truncated` comes before it: a roadworks item whose raw one.network description is exactly 500 characters
 long (Street Manager's description field limit) and does not end in . ! or ? was cut at the source, so it is
-dropped whole (Oliver, 3 Nov: no evidence may contain a cut-off sentence). Checked on 3 Nov on the distinct
+dropped whole (first author, 3 Nov: no evidence may contain a cut-off sentence). Checked on 3 Nov on the distinct
 descriptions captured before 2 Nov 16:00 UTC: the one 500-character description ends mid-word; at 255/256
 characters there are 3 distinct descriptions (2 end in punctuation, 1 at a word boundary, none mid-word), against
 109 at 230-250 characters (70% punctuation, 1% mid-word), so 255/256 is not a limit. (A count of 444 at 256 seen
@@ -236,7 +236,7 @@ Nothing in the render path cuts text. The one slice in the reused v1 code, `evid
   have several feature ids).
 - police, metoffice_hourly: the record itself (a crime is a persistent id in a month; a forecast is a model run's
   step).
-- travel_updates: rule **P5** (Oliver, 3 Nov 2026), below.
+- travel_updates: rule **P5** (first author, 3 Nov 2026), below.
 
 ### P5 (Metro notices)
 
@@ -250,7 +250,7 @@ Line") for unrelated incidents days apart. A version is linked to an earlier one
      notice type (live-update / planned-work / ...) and, unless both are live updates, the same "Effective from" text.
 
 Status updates on one incident (suspended -> resumed, closed -> reopened) are the same notice when P5 links them
-(Oliver, 3 Nov: an incident live before the window must not enter through a later update, and sampled items stay
+(first author, 3 Nov: an incident live before the window must not enter through a later update, and sampled items stay
 independent); an update more than 8 hours after the earlier version left the page is new.
 
 **Check (pre-window captures only, 20 Sep - 2 Nov 16:00 UTC, 368 captures).** 158 pairs of versions were labelled
@@ -285,14 +285,14 @@ Wording reuses the v1 (CURB) formatters with the city as a parameter (`scraper/s
   and "Durham". The DataHub gives `windSpeed10m` in m/s; CURB's v1 formatter printed that value labelled "mph", a
   slip in our own scraper. The held-out set converts it to mph (x 2.23694, rounded to 2 decimals, printed as Python
   prints the float: "wind 6.26 mph" from 2.8 m/s, "12.3" not "12.30"), the same format as the corrected CURB release
-  (Oliver, 24 Nov; this replaces the 3 Nov choice of printing "m/s"). v1's own output is unchanged.
-- **Transport** (differs from CURB by design, Oliver 22 Oct): the notice's heading, then its date span as the page
+  (first author, 24 Nov; this replaces the 3 Nov choice of printing "m/s"). v1's own output is unchanged.
+- **Transport** (differs from CURB by design, first author, 22 Oct): the notice's heading, then its date span as the page
   shows it, then the body, each line break ending a sentence:
   `{heading}. Effective from: {from}. [Effective until: {until}.] {body line 1}. {body line 2}. ...`
   Lines that are only a link (timetable PDFs, "For more details") are left out. CURB's v1 text glued the heading
   onto the body, joined the body's lines with spaces and cut at 250 characters, sometimes mid-sentence. Evidence
-  is never cut (Oliver, 3 Nov); `max_evidence_chars` (400) drops long items instead. All notices on the page are in
-  scope, bus and ferry notices included (Oliver, 3 Nov); the domain stays `transport`.
+  is never cut (first author, 3 Nov); `max_evidence_chars` (400) drops long items instead. All notices on the page are in
+  scope, bus and ferry notices included (first author, 3 Nov); the domain stays `transport`.
 
 ## Template check against CURB (5 items per domain, `neet heldout docs`)
 
