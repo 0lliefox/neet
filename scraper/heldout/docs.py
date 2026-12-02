@@ -314,13 +314,14 @@ is compared.
 - Replacement (protocol 4.2, proposed): an item that cannot carry its drawn strategy is replaced by the next unused
   reserve item of its stratum, listed with its reason in `replacements.csv`. The replacement keeps the sampled
   `item_id` and its drawn strategies; `heldout` checks the stratum, the reserve order and the reason.
-- `claims`: per domain (both cities together), each slot's strategies are allocated in CURB's proportions (largest
-  remainder) and shuffled with the seed. CURB's mix (per 7 or 8 items): crime S approximate_paraphrase 7; R
-  outcome_mismatch 3, location_mismatch 2, negation 2; N unsupported_extra_detail 7. Roadworks S direct_support 7;
-  R location_mismatch 4, time_mismatch 2, outcome_mismatch 1; N unsupported_extra_detail 6, cause_mismatch 1.
-  Transport S direct_support 5, approximate_paraphrase 3; R negation 5, location_mismatch 3; N cause_mismatch 5,
-  unsupported_extra_detail 2, time_mismatch 1. Weather S approximate_paraphrase 7, direct_support 1; R negation 7,
-  location_mismatch 1; N time_mismatch 7, unsupported_extra_detail 1.
+- `claims`: per domain (both cities together), each slot's strategies are allocated in the registered mix's
+  proportions (largest remainder) and shuffled with the seed. The mix (protocol Table 1, per 7 or 8 items, as in
+  CURB except that location mismatch is a Not Enough Evidence strategy): crime S approximate_paraphrase 7; R
+  outcome_mismatch 4, negation 3; N unsupported_extra_detail 5, location_mismatch 2. Roadworks S direct_support 7;
+  R time_mismatch 4, outcome_mismatch 3; N unsupported_extra_detail 2, cause_mismatch 1, location_mismatch 4.
+  Transport S direct_support 5, approximate_paraphrase 3; R negation 8; N cause_mismatch 3,
+  unsupported_extra_detail 1, time_mismatch 1, location_mismatch 3. Weather S approximate_paraphrase 7,
+  direct_support 1; R negation 8; N time_mismatch 6, unsupported_extra_detail 1, location_mismatch 1.
 - `heldout`: three rows per item from the filled claim sheet; it refuses to write while any claim is empty, a label
   was changed or the evidence differs from the sample, then runs LaSSI's `heldout_check.py` unchanged.
 """

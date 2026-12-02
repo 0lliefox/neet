@@ -202,8 +202,13 @@ def test_sample_and_claims_are_seeded_and_mirror_curb(tmp_path, store, dev):
     sheet, srep = claim_sheet(a, seed=7)
     assert all(r["S_label"] == "Supported" and r["R_label"] == "Refuted" and r["N_label"] == "Not Enough Evidence" and r["S_claim"] == "" for r in sheet)
     assert sum(srep["crime"]["R"].values()) == len([r for r in a if r["domain"] == "crime"])
-    assert allocate(MIX["transport"]["N"], 8) == ["cause_mismatch"] * 5 + ["time_mismatch"] + ["unsupported_extra_detail"] * 2
-    assert sorted(allocate(MIX["crime"]["R"], 17)) == sorted(["negation"] * 5 + ["location_mismatch"] * 5 + ["outcome_mismatch"] * 7)
+    assert allocate(MIX["transport"]["N"], 8) == (["cause_mismatch"] * 3 + ["location_mismatch"] * 3 + ["time_mismatch"]
+                                                  + ["unsupported_extra_detail"])
+    assert sorted(allocate(MIX["crime"]["R"], 17)) == sorted(["negation"] * 7 + ["outcome_mismatch"] * 10)
+    # the registered mix (protocol Table 1): location mismatch only ever in the N slot
+    assert all("location_mismatch" not in MIX[d]["R"] for d in MIX)
+    assert {d: [sum(MIX[d][s].values()) for s in "SRN"] for d in MIX} == {
+        "crime": [7, 7, 7], "roadworks": [7, 7, 7], "transport": [8, 8, 8], "weather": [8, 8, 8]}
 
 
 def test_heldout_csv_passes_lassis_checker(tmp_path, store, dev):

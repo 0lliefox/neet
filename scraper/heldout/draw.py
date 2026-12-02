@@ -17,20 +17,22 @@ from .pool import CURB_COLUMNS, POOL_COLUMNS, PROVENANCE
 TARGETS = {("roadworks", "newcastle"): 18, ("transport", "newcastle"): 18, ("crime", "newcastle"): 17,
            ("weather", "newcastle"): 17, ("crime", "durham"): 10, ("weather", "durham"): 10, ("roadworks", "durham"): 10}
 
-# CURB's strategy mix per domain (neet_v1.csv, counts per 7 or 8 items; 3 Nov export brief, section 5)
+# The registered strategy mix per domain (OSF preregistration osf.io/ysvau, section 4, Table 1; counts per 7 or 8
+# items, as in CURB). The one change from CURB's mix: location mismatch is a Not Enough Evidence strategy, and its
+# Refuted slots go to the domain's other Refuted strategies.
 MIX = {
     "crime": {"S": {"approximate_paraphrase": 7},
-              "R": {"outcome_mismatch": 3, "location_mismatch": 2, "negation": 2},
-              "N": {"unsupported_extra_detail": 7}},
+              "R": {"outcome_mismatch": 4, "negation": 3},
+              "N": {"unsupported_extra_detail": 5, "location_mismatch": 2}},
     "roadworks": {"S": {"direct_support": 7},
-                  "R": {"location_mismatch": 4, "time_mismatch": 2, "outcome_mismatch": 1},
-                  "N": {"unsupported_extra_detail": 6, "cause_mismatch": 1}},
+                  "R": {"time_mismatch": 4, "outcome_mismatch": 3},
+                  "N": {"unsupported_extra_detail": 2, "cause_mismatch": 1, "location_mismatch": 4}},
     "transport": {"S": {"direct_support": 5, "approximate_paraphrase": 3},
-                  "R": {"negation": 5, "location_mismatch": 3},
-                  "N": {"cause_mismatch": 5, "unsupported_extra_detail": 2, "time_mismatch": 1}},
+                  "R": {"negation": 8},
+                  "N": {"cause_mismatch": 3, "unsupported_extra_detail": 1, "time_mismatch": 1, "location_mismatch": 3}},
     "weather": {"S": {"approximate_paraphrase": 7, "direct_support": 1},
-                "R": {"negation": 7, "location_mismatch": 1},
-                "N": {"time_mismatch": 7, "unsupported_extra_detail": 1}},
+                "R": {"negation": 8},
+                "N": {"time_mismatch": 6, "unsupported_extra_detail": 1, "location_mismatch": 1}},
 }
 LABELS = {"S": "Supported", "R": "Refuted", "N": "Not Enough Evidence"}
 SAMPLE_COLUMNS = ["item_id"] + POOL_COLUMNS[1:]
@@ -135,7 +137,7 @@ def apply_replacements(sample: list[dict], reserve: list[dict], replacements: li
 
 
 def allocate(mix: dict[str, int], n: int) -> list[str]:
-    """`n` strategies in CURB's proportions (largest remainder; ties broken by name, so it is deterministic)."""
+    """`n` strategies in the mix's proportions (largest remainder; ties broken by name, so it is deterministic)."""
     total = sum(mix.values())
     exact = {k: n * v / total for k, v in mix.items()}
     alloc = {k: int(x) for k, x in exact.items()}
@@ -145,7 +147,7 @@ def allocate(mix: dict[str, int], n: int) -> list[str]:
 
 
 def claim_sheet(sample: list[dict], seed: int) -> tuple[list[dict], dict]:
-    """One row per sampled item; S, R and N strategies drawn per domain (both cities together) in CURB's mix. The
+    """One row per sampled item; S, R and N strategies drawn per domain (both cities together) in the registered mix. The
     label is fixed by the slot (time_mismatch is Refuted as R, Not Enough Evidence as N)."""
     rng = random.Random(seed)
     rows = sorted(sample, key=lambda r: r["item_id"])
