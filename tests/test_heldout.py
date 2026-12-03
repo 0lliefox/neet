@@ -365,4 +365,10 @@ def test_replacements_take_the_reserve_in_order_and_keep_the_item_id(tmp_path, s
     assert not problems and swapped["item_key"] == stratum[0]["item_key"] and swapped["replaced_item_key"] == item["item_key"]
     _, problems = apply_replacements(a, res, [{"item_id": item["item_id"], "reserve_id": stratum[1]["item_id"], "reason": ""}])
     assert any("out of reserve order" in p for p in problems) and any("no reason" in p for p in problems)
+    # the first reserve item cannot carry the strategy either: it is replaced in turn by the next one
+    new, problems = apply_replacements(a, res, [{"item_id": item["item_id"], "reserve_id": stratum[0]["item_id"], "reason": "no outcome"},
+                                                {"item_id": item["item_id"], "reserve_id": stratum[1]["item_id"], "reason": "reserve: no outcome"}])
+    swapped = next(r for r in new if r["item_id"] == item["item_id"])
+    assert not problems and swapped["item_key"] == stratum[1]["item_key"] and swapped["reserve_id"] == stratum[1]["item_id"]
+    assert swapped["replaced_item_key"] == item["item_key"]
 

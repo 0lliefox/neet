@@ -114,7 +114,8 @@ def draw_reserve(pool: list[dict], sample: list[dict], seed: int, n: int = RESER
 def apply_replacements(sample: list[dict], reserve: list[dict], replacements: list[dict]) -> tuple[list[dict], list[str]]:
     """The sample with replaced items swapped for reserve items. Each replacement row (`item_id`, `reserve_id`,
     `reason`) keeps the sampled item_id, so the item keeps its drawn strategies; the reserve item must be from the
-    same stratum and be the next unused one in reserve order."""
+    same stratum and be the next unused one in reserve order. A second row for the same item_id replaces the reserve
+    item taken before it; `replaced_item_key` stays the sampled item's."""
     res = {r["item_id"]: r for r in reserve}
     by_id = {r["item_id"]: r for r in sample}
     problems, used = [], set()
@@ -132,7 +133,8 @@ def apply_replacements(sample: list[dict], reserve: list[dict], replacements: li
         if rid != expected:
             problems.append(f"replacement {iid} -> {rid}: out of reserve order (next is {expected})")
         used.add(rid)
-        by_id[iid] = {**new, "item_id": iid, "replaced_item_key": src["item_key"], "reserve_id": rid}
+        # a reserve item that cannot carry the strategy either is replaced in turn: keep the sampled item's key
+        by_id[iid] = {**new, "item_id": iid, "replaced_item_key": src.get("replaced_item_key") or src["item_key"], "reserve_id": rid}
     return [by_id[r["item_id"]] for r in sample], problems
 
 
