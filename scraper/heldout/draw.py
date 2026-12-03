@@ -176,6 +176,47 @@ def claim_sheet(sample: list[dict], seed: int) -> tuple[list[dict], dict]:
     return out, report
 
 
+ANNOTATOR_COLUMNS = ["pair_id", "domain", "city", "evidence_text", "claim_text", "label", "note"]
+ANNOTATOR_KEY_COLUMNS = ["pair_id", "item_id", "label", "claim_type"]
+
+
+def annotator_sample(heldout: list[dict], seed: int) -> tuple[list[dict], list[dict], dict]:
+    """The second annotator's pairs (protocol section 4: about 100 pairs drawn by the annotator-sample seed, across both
+    cities and all four domains, on a sheet with no labels, strategies or outputs).
+
+    The rule, fixed before the seed is used: one pair from every test item, so no evidence is shown twice and no pair
+    hints at another's label. Within each stratum (domain x city, in sorted order) the slots are balanced: a stratum of
+    n items gets n // 3 of each of S, R and N, plus n % 3 further slots drawn without replacement from S, R, N; the
+    slots are then shuffled over the stratum's items (sorted by item_id). The pairs are finally shuffled and numbered
+    P001..., so neither the order nor the ID says which item or slot a pair came from. One `random.Random(seed)` runs
+    through all of it. Returns the sheet (label and note empty), the key that maps each pair back, and counts."""
+    rng = random.Random(seed)
+    items: dict[str, dict[str, dict]] = defaultdict(dict)
+    for r in heldout:
+        item, slot = r["item_id"].rsplit("_", 1)
+        items[item][slot] = r
+    strata = defaultdict(list)
+    for item in sorted(items):
+        any_row = next(iter(items[item].values()))
+        strata[(any_row["domain"], any_row["city"])].append(item)
+    picked = []
+    for stratum in sorted(strata):
+        ids = strata[stratum]
+        slots = list("SRN") * (len(ids) // 3) + rng.sample("SRN", len(ids) % 3)
+        rng.shuffle(slots)
+        picked += [items[i][s] for i, s in zip(ids, slots)]
+    rng.shuffle(picked)
+    sheet, key = [], []
+    for k, r in enumerate(picked, 1):
+        pid = f"P{k:03d}"
+        sheet.append({"pair_id": pid, "domain": r["domain"], "city": r["city"], "evidence_text": r["evidence_text"],
+                      "claim_text": r["claim_text"], "label": "", "note": ""})
+        key.append({"pair_id": pid, "item_id": r["item_id"], "label": r["label"], "claim_type": r["claim_type"]})
+    counts = {"pairs": len(sheet), "labels": dict(sorted(Counter(r["label"] for r in key).items())),
+              "strata": {f"{d}/{c}": n for (d, c), n in sorted(Counter((r["domain"], r["city"]) for r in sheet).items())}}
+    return sheet, key, counts
+
+
 def heldout_rows(sheet: list[dict], sample: list[dict]) -> tuple[list[dict], list[str]]:
     """CURB-format rows (S, R, N per item) from a filled claim sheet; problems are returned, not raised."""
     by_id = {r["item_id"]: r for r in sample}

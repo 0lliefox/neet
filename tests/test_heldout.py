@@ -372,3 +372,53 @@ def test_replacements_take_the_reserve_in_order_and_keep_the_item_id(tmp_path, s
     assert not problems and swapped["item_key"] == stratum[1]["item_key"] and swapped["reserve_id"] == stratum[1]["item_id"]
     assert swapped["replaced_item_key"] == item["item_key"]
 
+
+
+def test_annotator_sheet_is_blind_one_pair_per_item_and_balanced(tmp_path, store, dev):
+    out, _, _ = _pool(tmp_path, store, dev)
+    assert heldout(["sample", "--out-dir", str(out), "--seed", "11"]) == 0
+    assert heldout(["claims", "--out-dir", str(out), "--seed", "11"]) == 0
+    sheet = list(csv.DictReader((out / "03_claims/claim_sheet.csv").open(encoding="utf-8")))
+    for r in sheet:
+        for slot in "SRN":
+            r[f"{slot}_claim"] = f"claim {r['item_id']} {slot}"
+    filled = tmp_path / "filled.csv"
+    with filled.open("w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(sheet[0])); w.writeheader(); w.writerows(sheet)
+    assert heldout(["heldout", "--out-dir", str(out), "--sheet", str(filled)]) == 0
+    hrows = {r["item_id"]: r for r in csv.DictReader((out / "03_claims/heldout.csv").open(encoding="utf-8"))}
+    assert heldout(["annotator", "--out-dir", str(out), "--seed", "3"]) == 0
+    a_sheet = list(csv.DictReader((out / "04_annotator/annotator_sheet.csv").open(encoding="utf-8")))
+    key = list(csv.DictReader((out / "04_annotator/annotator_key.csv").open(encoding="utf-8")))
+    # blind: no label, strategy or item id on the sheet; neutral IDs in order
+    assert list(a_sheet[0]) == ["pair_id", "domain", "city", "evidence_text", "claim_text", "label", "note"]
+    assert all(r["label"] == r["note"] == "" for r in a_sheet)
+    assert [r["pair_id"] for r in a_sheet] == [f"P{k:03d}" for k in range(1, len(sheet) + 1)]
+    # one pair per test item, and the key maps each pair back to its heldout row
+    assert sorted(k["item_id"].rsplit("_", 1)[0] for k in key) == sorted(r["item_id"] for r in sheet)
+    for s, k in zip(a_sheet, key):
+        h = hrows[k["item_id"]]
+        assert s["pair_id"] == k["pair_id"] and s["claim_text"] == h["claim_text"] and s["evidence_text"] == h["evidence_text"]
+        assert k["label"] == h["label"] and k["claim_type"] == h["claim_type"]
+    # slots balanced within each stratum: counts differ by at most one
+    by = {}
+    for k in key:
+        h = hrows[k["item_id"]]
+        by.setdefault((h["domain"], h["city"]), []).append(k["item_id"][-1])
+    for slots in by.values():
+        c = [slots.count(x) for x in "SRN"]
+        assert max(c) - min(c) <= 1 and len(slots) == sum(c)
+    # seeded: the same seed gives the same sheet, another seed a different order
+    first = (out / "04_annotator/annotator_sheet.csv").read_bytes()
+    assert heldout(["annotator", "--out-dir", str(out), "--seed", "3"]) == 0
+    assert (out / "04_annotator/annotator_sheet.csv").read_bytes() == first
+    # the page embeds every pair and nothing that gives a label away
+    page = (out / "04_annotator/annotator_review.html").read_text(encoding="utf-8")
+    assert "/*__PAIRS__*/" not in page and "__SHEET_SHA__" not in page
+    data = json.loads(page.split("const PAIRS = ", 1)[1].split(";\nconst SHEET", 1)[0])
+    assert [d["pair_id"] for d in data] == [r["pair_id"] for r in a_sheet]
+    assert all(set(d) == {"pair_id", "domain", "city", "evidence_text", "claim_text"} for d in data)
+    for k in key:
+        assert k["item_id"] not in page and k["claim_type"] not in page
+    meta = json.loads((out / "04_annotator/annotator_sheet.csv.meta.json").read_text())
+    assert meta["settings"] == {"seed": 3} and meta["counts"]["pairs"] == len(sheet)

@@ -23,6 +23,9 @@ neet = "scraper.runner:main"
 where = ["."]
 include = ["scraper*"]
 
+[tool.setuptools.package-data]
+"scraper.heldout" = ["*.html"]
+
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
